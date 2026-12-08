@@ -31,6 +31,7 @@ type StatusHistoryEntry = {
   id: number
   oldStatus: string | null
   newStatus: string
+  changedBy: string | null
   changedAt: string
   note: string | null
 }
@@ -355,6 +356,7 @@ function DetailPanel({
               <div key={h.id} style={{ fontSize: '0.72rem', marginBottom: 6, color: 'var(--color-text-muted)' }}>
                 <span style={{ color: STATUS_COLORS[h.newStatus as Status] ?? '#aaa', fontWeight: 600 }}>{h.newStatus}</span>
                 {h.oldStatus && <span> ← {h.oldStatus}</span>}
+                {h.changedBy && <span style={{ marginLeft: 6, opacity: 0.5 }}>by {h.changedBy}</span>}
                 <span style={{ marginLeft: 8, opacity: 0.6 }}>{fmtTime(h.changedAt)}</span>
                 {h.note && <div style={{ marginTop: 2, fontStyle: 'italic' }}>{h.note}</div>}
               </div>

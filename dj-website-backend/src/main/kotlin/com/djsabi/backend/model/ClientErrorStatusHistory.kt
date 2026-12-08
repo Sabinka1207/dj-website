@@ -17,6 +17,9 @@ class ClientErrorStatusHistory(
     @Column(nullable = false)
     val newStatus: String = "",
 
+    // Who triggered the change: "admin", "system", or "claude-code" (future)
+    val changedBy: String? = null,
+
     @Column(nullable = false)
     val changedAt: Instant = Instant.now(),
 

@@ -87,6 +87,7 @@ class AdminIncidentController(
         val id: Long,
         val oldStatus: String?,
         val newStatus: String,
+        val changedBy: String?,
         val changedAt: Instant,
         val note: String?,
     )
@@ -163,7 +164,7 @@ class AdminIncidentController(
         if (!authorized(req)) return ResponseEntity.status(401).build()
         val e = repo.findById(id).orElse(null) ?: return ResponseEntity.notFound().build()
         val history = historyRepo.findByIncidentIdOrderByChangedAtDesc(id).map { h ->
-            StatusHistoryEntry(h.id, h.oldStatus, h.newStatus, h.changedAt, h.note)
+            StatusHistoryEntry(h.id, h.oldStatus, h.newStatus, h.changedBy, h.changedAt, h.note)
         }
         return ResponseEntity.ok(
             IncidentDetail(
@@ -227,6 +228,7 @@ class AdminIncidentController(
                 incidentId = id,
                 oldStatus = oldStatus,
                 newStatus = newStatus,
+                changedBy = "admin",
                 changedAt = Instant.now(),
                 note = body.note?.takeIf { it.isNotBlank() },
             )
