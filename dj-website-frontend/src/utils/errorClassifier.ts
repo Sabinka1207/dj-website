@@ -44,6 +44,11 @@ const ANALYTICS_DOMAINS = [
   'doubleclick.net',
 ]
 
+const GOOGLE_IDENTITY_DOMAINS = [
+  'accounts.google.com',
+  'gsi/client',
+]
+
 const SOCIAL_DOMAINS = [
   'connect.facebook.net',
   'facebook.com',
@@ -65,6 +70,17 @@ function matchesDomain(url: string, domains: string[]): boolean {
 
 function classifyExternalScript(url: string): ErrorClassification | null {
   const u = url.toLowerCase()
+
+  if (matchesDomain(u, GOOGLE_IDENTITY_DOMAINS)) {
+    return {
+      kind: 'ExternalScriptError',
+      severity: 'Low',
+      action: 'Monitor only',
+      summary: '⚠️ Google Identity Services (Sign-In) script blocked — not an application bug.',
+      cause:
+        'The Google Sign-In (GSI) client script failed to load. Common causes: ad blocker, tracking protection (Firefox ETP, Brave Shields), corporate firewall, or a temporary Google CDN issue. Google login will not work for affected users, but the rest of the application is unaffected.',
+    }
+  }
 
   if (matchesDomain(u, VERCEL_DOMAINS)) {
     return {

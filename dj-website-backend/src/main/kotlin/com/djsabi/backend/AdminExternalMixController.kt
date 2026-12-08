@@ -15,6 +15,42 @@ data class ExternalMixRequest(
     val city: String
 )
 
+// Package-level so it can be unit-tested without Spring context.
+internal fun toYouTubeEmbedUrl(raw: String): String {
+    val url = raw.trim()
+    return try {
+        val parsed = java.net.URI(url)
+        val host = parsed.host ?: ""
+        val path = parsed.path ?: ""
+
+        if (!host.contains("youtube.com") && host != "youtu.be") return url
+
+        val videoId: String? = when {
+            host == "youtu.be" ->
+                path.trimStart('/').substringBefore("?").substringBefore("/").takeIf { it.isNotBlank() }
+            path.startsWith("/watch") -> {
+                val query = parsed.query ?: ""
+                val params = query.split("&").associate {
+                    val kv = it.split("=", limit = 2)
+                    kv[0] to kv.getOrElse(1) { "" }
+                }
+                params["v"]?.takeIf { it.isNotBlank() }
+            }
+            path.startsWith("/shorts/") ->
+                path.removePrefix("/shorts/").substringBefore("/").substringBefore("?").takeIf { it.isNotBlank() }
+            path.startsWith("/live/") ->
+                path.removePrefix("/live/").substringBefore("/").substringBefore("?").takeIf { it.isNotBlank() }
+            path.startsWith("/embed/") ->
+                path.removePrefix("/embed/").substringBefore("/").substringBefore("?").takeIf { it.isNotBlank() }
+            else -> null
+        }
+
+        if (!videoId.isNullOrBlank()) "https://www.youtube.com/embed/$videoId" else url
+    } catch (_: Exception) {
+        url
+    }
+}
+
 @RestController
 @RequestMapping("/api/admin/external-mixes")
 class AdminExternalMixController(
@@ -41,28 +77,16 @@ class AdminExternalMixController(
             val parsed = java.net.URI(url)
             val host = parsed.host ?: ""
             when {
-                // YouTube watch → embed
-                (host.contains("youtube.com")) && url.contains("/watch") -> {
-                    val videoId = url.substringAfter("v=").substringBefore("&")
-                    "https://www.youtube.com/embed/$videoId"
-                }
-                // YouTube short → embed
-                host == "youtu.be" -> {
-                    val videoId = parsed.path.trimStart('/')
-                    "https://www.youtube.com/embed/$videoId"
-                }
-                // Mixcloud direct → widget
+                host.contains("youtube.com") || host == "youtu.be" -> toYouTubeEmbedUrl(url)
                 host.contains("mixcloud.com") && !host.contains("player-widget") && !url.contains("widget/iframe") -> {
                     val path = parsed.path
                     "https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&feed=${java.net.URLEncoder.encode(path, "UTF-8")}"
                 }
-                // SoundCloud direct → widget
-                host.contains("soundcloud.com") && !host.startsWith("w.") -> {
+                host.contains("soundcloud.com") && !host.startsWith("w.") ->
                     "https://w.soundcloud.com/player/?url=${java.net.URLEncoder.encode(url, "UTF-8")}&color=%23ff5500&auto_play=false&hide_related=false&show_comments=false&show_user=true"
-                }
                 else -> url
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             url
         }
     }

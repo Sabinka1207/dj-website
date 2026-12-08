@@ -61,6 +61,7 @@ data class ClientErrorRequest(
 private data class OccurrenceRecord(
     val firstSeen: Instant,
     var lastSeen: Instant,
+    var lastAlerted: Instant,
     var count: Int,
 )
 
@@ -90,7 +91,7 @@ class ClientErrorController(private val telegram: TelegramService) {
         // Update occurrence stats unconditionally
         val rec = occurrences.compute(dedupKey) { _, existing ->
             if (existing == null) {
-                OccurrenceRecord(firstSeen = now, lastSeen = now, count = 1)
+                OccurrenceRecord(firstSeen = now, lastSeen = now, lastAlerted = now, count = 1)
             } else {
                 existing.lastSeen = now
                 existing.count++
@@ -98,19 +99,20 @@ class ClientErrorController(private val telegram: TelegramService) {
             }
         }!!
 
-        // Only send Telegram alert on first occurrence or every 5 minutes per key
+        // Only send Telegram alert on first occurrence or if 5+ minutes have passed since last alert
         val isFirstOccurrence = rec.count == 1
-        val minutesSinceLast = if (rec.count > 1)
-            Duration.between(rec.firstSeen, now).toMinutes() else 0L
+        val minutesSinceLastAlert = Duration.between(rec.lastAlerted, now).toMinutes()
 
-        val shouldAlert = isFirstOccurrence || minutesSinceLast >= 5
+        val shouldAlert = isFirstOccurrence || minutesSinceLastAlert >= 5
         if (!shouldAlert) return ResponseEntity.ok().build()
 
-        // Rate limit
+        // Rate limit — check before updating lastAlerted so a rate-limited drop
+        // doesn't consume the 5-minute window without actually sending an alert.
         val slot = (System.currentTimeMillis() / 600_000).toInt()
         if (slot != windowSlot) { windowSlot = slot; windowCount = 0 }
         if (++windowCount > 10) return ResponseEntity.ok().build()
 
+        rec.lastAlerted = now
         val text = buildTelegramMessage(body, effectiveMessage, rec)
         runCatching { telegram.sendClientErrorAlert(text) }
         return ResponseEntity.ok().build()

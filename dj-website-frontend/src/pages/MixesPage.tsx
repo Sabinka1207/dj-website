@@ -135,7 +135,17 @@ export default function MixesPage() {
   const retryRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const warmupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const cookiesAccepted = localStorage.getItem('cookieConsent') === 'accepted'
+  const [cookiesAccepted, setCookiesAccepted] = useState(
+    () => localStorage.getItem('cookieConsent') === 'accepted'
+  )
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'cookieConsent') setCookiesAccepted(e.newValue === 'accepted')
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   const changeLanguage = (code: string) => {
     localStorage.setItem('lang', code)
