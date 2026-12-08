@@ -5,6 +5,7 @@ import com.djsabi.backend.model.ClientErrorStatusHistory
 import com.djsabi.backend.repository.ClientErrorRepository
 import com.djsabi.backend.repository.ClientErrorStatusHistoryRepository
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Profile
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
@@ -33,6 +34,8 @@ class PostgresIncidentPersistenceService(
     private val historyRepo: ClientErrorStatusHistoryRepository,
     private val objectMapper: ObjectMapper,
 ) : IncidentPersistenceService {
+
+    private val log = LoggerFactory.getLogger(PostgresIncidentPersistenceService::class.java)
 
     override fun upsert(body: ClientErrorRequest, effectiveMessage: String, now: Instant) {
         val fingerprint = fingerprintOf(body, effectiveMessage)
@@ -70,6 +73,8 @@ class PostgresIncidentPersistenceService(
                 "SELECT id FROM client_errors WHERE fingerprint = ?",
                 Long::class.java, fingerprint,
             )!!
+            log.info("Incident re-opened after new occurrence [id={} fingerprint-prefix={}]",
+                incidentId, fingerprint.take(16))
             historyRepo.save(ClientErrorStatusHistory(
                 incidentId = incidentId,
                 oldStatus  = "RESOLVED",

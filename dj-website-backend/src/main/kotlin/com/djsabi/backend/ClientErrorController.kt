@@ -1,6 +1,7 @@
 package com.djsabi.backend
 
 import com.fasterxml.jackson.databind.JsonNode
+import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -71,6 +72,7 @@ class ClientErrorController(
     private val telegram: TelegramService,
     private val persistence: IncidentPersistenceService,
 ) {
+    private val log = LoggerFactory.getLogger(ClientErrorController::class.java)
 
     // key → occurrence record (survives across requests in this process)
     private val occurrences = ConcurrentHashMap<String, OccurrenceRecord>()
@@ -102,8 +104,15 @@ class ClientErrorController(
             }
         }!!
 
-        // Persist to DB (upsert by fingerprint)
+        // Persist to DB (upsert by fingerprint). Failures are logged but do not affect
+        // the HTTP response — the client should not know about internal storage errors.
         runCatching { persistence.upsert(body, effectiveMessage, now) }
+            .onFailure { ex ->
+                log.error(
+                    "Incident persistence failed [kind={} name={}]: {}",
+                    body.errorKind.take(80), body.errorName.take(80), ex.message, ex,
+                )
+            }
 
         // Only send Telegram alert on first occurrence or if 5+ minutes have passed since last alert
         val isFirstOccurrence = rec.count == 1
@@ -121,6 +130,7 @@ class ClientErrorController(
         rec.lastAlerted = now
         val text = buildTelegramMessage(body, effectiveMessage, rec)
         runCatching { telegram.sendClientErrorAlert(text) }
+            .onFailure { ex -> log.warn("Telegram alert delivery failed: {}", ex.message) }
         return ResponseEntity.ok().build()
     }
 
