@@ -1,11 +1,17 @@
 package com.djsabi.backend
 
+import com.djsabi.backend.model.ClientError
+import com.djsabi.backend.model.ClientErrorStatusHistory
+import com.djsabi.backend.repository.ClientErrorRepository
+import com.djsabi.backend.repository.ClientErrorStatusHistoryRepository
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -67,7 +73,12 @@ private data class OccurrenceRecord(
 
 @RestController
 @RequestMapping("/api")
-class ClientErrorController(private val telegram: TelegramService) {
+class ClientErrorController(
+    private val telegram: TelegramService,
+    private val clientErrorRepo: ClientErrorRepository,
+    private val statusHistoryRepo: ClientErrorStatusHistoryRepository,
+    private val objectMapper: ObjectMapper,
+) {
 
     // key → occurrence record (survives across requests in this process)
     private val occurrences = ConcurrentHashMap<String, OccurrenceRecord>()
@@ -99,6 +110,9 @@ class ClientErrorController(private val telegram: TelegramService) {
             }
         }!!
 
+        // Persist to DB (upsert by fingerprint)
+        runCatching { persistIncident(body, effectiveMessage, now) }
+
         // Only send Telegram alert on first occurrence or if 5+ minutes have passed since last alert
         val isFirstOccurrence = rec.count == 1
         val minutesSinceLastAlert = Duration.between(rec.lastAlerted, now).toMinutes()
@@ -116,6 +130,90 @@ class ClientErrorController(private val telegram: TelegramService) {
         val text = buildTelegramMessage(body, effectiveMessage, rec)
         runCatching { telegram.sendClientErrorAlert(text) }
         return ResponseEntity.ok().build()
+    }
+
+    private fun persistIncident(body: ClientErrorRequest, effectiveMessage: String, now: Instant) {
+        val fingerprint = body.errorId.takeIf { it.isNotBlank() }
+            ?: fingerprintOf("${body.errorName}:${effectiveMessage.take(120)}")
+        val breadcrumbsJson = if (body.breadcrumbs.isNotEmpty())
+            objectMapper.writeValueAsString(body.breadcrumbs) else null
+
+        val existing = clientErrorRepo.findByFingerprint(fingerprint)
+        if (existing == null) {
+            clientErrorRepo.save(
+                ClientError(
+                    fingerprint = fingerprint,
+                    status = "NEW",
+                    errorName = body.errorName.take(255),
+                    errorMessage = effectiveMessage,
+                    errorKind = body.errorKind.take(100),
+                    severity = body.severity.take(50),
+                    summary = body.summary,
+                    possibleCause = body.possibleCause,
+                    action = body.action.take(255),
+                    sourceFile = body.sourceFile,
+                    stackTrace = body.stack.ifBlank { null },
+                    firstSeen = now,
+                    lastSeen = now,
+                    occurrenceCount = 1,
+                    url = body.url.take(2000),
+                    appVersion = body.appVersion.take(100),
+                    gitCommit = body.gitCommit.take(100),
+                    appEnv = body.appEnv.take(50),
+                    browserName = body.browserName.take(100),
+                    browserVersion = body.browserVersion.take(100),
+                    os = body.os.take(100),
+                    deviceType = body.deviceType.take(50),
+                    language = body.language.take(20),
+                    timezone = body.timezone.take(100),
+                    isLikelyBot = body.isLikelyBot,
+                    botConfidence = body.botConfidence.take(20),
+                    sessionId = body.sessionId.take(255),
+                    authState = body.authState.take(50),
+                    breadcrumbsJson = breadcrumbsJson,
+                )
+            )
+        } else {
+            existing.occurrenceCount++
+            existing.lastSeen = now
+            // Update context with latest occurrence data
+            existing.url = body.url.take(2000)
+            existing.appVersion = body.appVersion.take(100)
+            existing.gitCommit = body.gitCommit.take(100)
+            existing.appEnv = body.appEnv.take(50)
+            existing.browserName = body.browserName.take(100)
+            existing.browserVersion = body.browserVersion.take(100)
+            existing.os = body.os.take(100)
+            existing.deviceType = body.deviceType.take(50)
+            existing.isLikelyBot = body.isLikelyBot
+            existing.botConfidence = body.botConfidence.take(20)
+            existing.sessionId = body.sessionId.take(255)
+            existing.authState = body.authState.take(50)
+            existing.breadcrumbsJson = breadcrumbsJson
+            existing.updatedAt = now
+            // If resolved, re-open as NEW
+            if (existing.status == "RESOLVED") {
+                val oldStatus = existing.status
+                existing.status = "NEW"
+                clientErrorRepo.save(existing)
+                statusHistoryRepo.save(
+                    ClientErrorStatusHistory(
+                        incidentId = existing.id,
+                        oldStatus = oldStatus,
+                        newStatus = "NEW",
+                        changedAt = now,
+                        note = "Re-opened: new occurrence after resolution",
+                    )
+                )
+            } else {
+                clientErrorRepo.save(existing)
+            }
+        }
+    }
+
+    private fun fingerprintOf(key: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }.take(64)
     }
 
     private fun buildTelegramMessage(

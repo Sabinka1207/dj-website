@@ -27,6 +27,7 @@ import AdminTools from './pages/admin/AdminTools'
 import AdminMixes from './pages/admin/AdminMixes'
 import AdminAnalytics from './pages/admin/AdminAnalytics'
 import AdminErrorLog from './pages/admin/AdminErrorLog'
+import AdminIncidents from './pages/admin/AdminIncidents'
 import AdminOrgDocs from './pages/admin/AdminOrgDocs'
 import MixesPage from './pages/MixesPage'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -131,6 +132,7 @@ function App() {
           <Route path="mixes" element={<AdminMixes />} />
           <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="error-log" element={<AdminErrorLog />} />
+          <Route path="incidents" element={<AdminIncidents />} />
         </Route>
       </Routes>
       {!isAdmin && <GlobalPlayer />}

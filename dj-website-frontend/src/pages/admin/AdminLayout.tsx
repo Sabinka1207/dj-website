@@ -102,6 +102,13 @@ export default function AdminLayout() {
             Analytics
           </NavLink>
           <NavLink
+            to="/admin/incidents"
+            className={({ isActive }) => `${styles.navItem} ${isActive ? styles.navItemActive : ''}`}
+            onClick={closeMenu}
+          >
+            Error Inbox
+          </NavLink>
+          <NavLink
             to="/admin/error-log"
             className={({ isActive }) => `${styles.navItem} ${isActive ? styles.navItemActive : ''}`}
             onClick={closeMenu}
